@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stuhl-Tracker</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#191919;--mut:#666;--line:#e4e4e4;--good:#006c10;--dot:#0aac23;--crit:#c22d2e}
+@media(prefers-color-scheme:dark){:root{--bg:#191919;--ink:#efefef;--mut:#9c9c9c;--line:#333;--good:#3fc454;--dot:#0aac23;--crit:#ff7f7f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:440px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:20px;margin:0;line-height:1.25}
+h2{font-size:15px;margin:28px 0 4px}
+a{color:inherit;text-underline-offset:2px}
+p{margin:0}
+.mut{color:var(--mut);font-size:13px}
+.bad{color:var(--crit)}
+.row{display:flex;gap:12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.row>div{min-width:0;overflow-wrap:anywhere}
+.val{flex:none;text-align:right;font-variant-numeric:tabular-nums}
+.yes{color:var(--good);font-weight:600}
+.ev{display:grid;grid-template-columns:44px 14px 1fr;gap:8px;padding:8px 0}
+.ev time{color:var(--mut);font-size:13px;line-height:22px;font-variant-numeric:tabular-nums}
+.ev i{font-style:normal;text-align:center;color:var(--mut)}
+.ev.available i,.ev.available b{color:var(--good)}
+.ev.error i,.ev.error b{color:var(--crit)}
+.ev b{font-weight:500}
+.ev .mut{white-space:pre-line;overflow-wrap:anywhere}
+.day{color:var(--mut);font-size:13px;margin-top:12px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+summary{cursor:pointer;padding:10px 0;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1><a id="product" target="_blank" rel="noopener"></a></h1>
+  <p class="mut" id="health" role="status">Lädt …</p>
+  <h2>Online</h2><div id="online"></div>
+  <h2 id="hstores">Filialen</h2><div id="stores"></div>
+  <details><summary id="hrest"></summary><div id="rest"></div></details>
+  <h2>Ereignisse</h2><div id="events"></div>
+  <p class="mut" id="push" style="margin-top:28px" hidden>Push-Kanal: <a id="ntfy" target="_blank" rel="noopener"></a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,cls,...kids)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids);return e};
+const date=iso=>iso?iso.split('-').reverse().join('.'):'';
+const time=ts=>new Date(ts*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+const ago=s=>s<90?'gerade eben':s<5400?`vor ${Math.round(s/60)} Min.`:`vor ${Math.round(s/3600)} Std.`;
+const icons={available:'✓',soldout:'×',change:'•',info:'•',error:'!'};
+const row=(title,sub,val,yes)=>el('div','row',el('div','',title,el('div','mut',...sub)),el('div','val'+(yes?' yes':' mut'),val));
+function store(l){
+  const map=el('a','',l.address);map.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('JYSK '+l.address);map.target='_blank';map.rel='noopener';
+  const sub=[map,` · ${l.km} km`];
+  if(l.phone&&l.avail){const t=el('a','',l.phone);t.href='tel:'+l.phone.replace(/[^+\d]/g,'');sub.push(' · ',t)}
+  return row(l.name,sub,l.avail?`${l.qty} Stück`:'0',l.avail);
+}
+function online(l){
+  const next=l.next_date?`Nächste Lieferung ${date(l.next_date)}${l.next_qty?` (${l.next_qty} Stück)`:''}`:'Kein Liefertermin';
+  return row(l.name,[next],l.avail?`${l.qty} Stück`:'Nicht verfügbar',l.avail);
+}
+const local=['localhost','127.0.0.1'].includes(location.hostname);
+// Auf GitHub Pages liegt der Stand im Branch "data" desselben Repos
+const src=()=>local?'/api/status':`https://raw.githubusercontent.com/${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}/data/status.json`;
+let sig='';
+function render(d){
+  const age=d.last_poll?Math.max(0,Date.now()/1000-d.last_poll):null,h=$('health'),bad=d.sources.filter(s=>s.error);
+  const stale=age!==null&&age>(local?1200:3600);
+  let msg=age===null?'Erster Abruf läuft …':`Geprüft ${ago(age)}, ${local?'':'geplant '}alle ${Math.round(d.interval/60)} Min.`;
+  if(bad.length)msg+=` Keine Daten: ${bad.map(s=>s.name).join(', ')}.`;
+  if(d.pending_push)msg+=` ${d.pending_push} Push noch nicht zugestellt.`;
+  h.textContent=msg;h.className='mut'+(stale||bad.length||d.pending_push?' bad':'');
+  const s=JSON.stringify([d.locations,d.events[0]?.id]);if(s===sig)return;sig=s;
+  $('product').textContent=d.product;$('product').href=d.url;
+  $('push').hidden=!d.ntfy;if(d.ntfy)$('ntfy').textContent=d.ntfy.replace(/^https?:\/\//,''),$('ntfy').href=d.ntfy;
+  const on=d.locations.filter(l=>l.kind!=='store').sort((a,b)=>(a.kind!=='online')-(b.kind!=='online'));
+  $('online').replaceChildren(...on.filter(l=>l.kind==='online').map(online));
+  const st=d.locations.filter(l=>l.kind==='store').sort((a,b)=>a.km-b.km),yes=st.filter(l=>l.avail),no=st.filter(l=>!l.avail);
+  $('hstores').textContent=`Filialen: ${yes.length} von ${st.length} mit Bestand`;
+  $('stores').replaceChildren(...(yes.length?yes.map(store):[el('p','mut','Zurzeit in keiner Filiale vorrätig.')]));
+  $('hrest').textContent=`Ohne Bestand und andere Lager (${no.length+on.length-1})`;
+  $('rest').replaceChildren(...on.filter(l=>l.kind!=='online').map(online),...no.map(store));
+  let day='';const out=[];
+  for(const e of d.events){
+    const t=new Date(e.ts*1000).toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'long'});
+    if(t!==day){day=t;out.push(el('div','day',t))}
+    out.push(el('div','ev '+e.type,el('time','',time(e.ts)),el('i','',icons[e.type]||'•'),el('div','',el('b','',e.title),el('div','mut',e.detail||''))));
+  }
+  $('events').replaceChildren(...(out.length?out:[el('p','mut','Noch keine Ereignisse.')]));
+}
+async function load(){
+  try{const r=await fetch(src(),{cache:'no-cache'});if(!r.ok)throw 0;render(await r.json())}
+  catch{$('health').textContent=local?'Tracker antwortet nicht. Läuft das Programm noch?':'Bestandsdaten konnten nicht geladen werden.';$('health').className='mut bad'}
+}
+load();setInterval(load,local?10000:60000);
+</script>
+</body>
+</html>
