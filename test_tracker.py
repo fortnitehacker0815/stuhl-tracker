@@ -18,6 +18,7 @@ class T(unittest.TestCase):
         for q in (0, 3, 3, 2): self.t.apply("DE", shop(q))
         self.assertEqual(len(self.pushes()), 1)
         self.assertEqual(self.pushes()[0]["priority"], 5)
+        self.assertTrue(self.pushes()[0]["title"].startswith("❗❗❗"))
         self.assertEqual(self.types(), ["info", "available", "change"])
 
     def test_single_dropout_is_ignored_but_real_soldout_rearms(self):

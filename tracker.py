@@ -223,8 +223,9 @@ class Tracker:
             if alerts:
                 online = any(l["kind"] == "online" for l in alerts)
                 where = "online" if online else alerts[0]["name"] if len(alerts) == 1 else f"in {len(alerts)} Filialen"
-                self.push(f"{self.cfg['product_name']} verfügbar: {where}", lines,
-                          4 if first else 5, ("chair",))
+                self.push(f"❗❗❗ STUHL VERFÜGBAR: {where} ❗❗❗",
+                          f"❗ {self.cfg['product_name']} ist da ❗\n\n" + "\n".join(f"❗ {self.label(l)}" for l in alerts),
+                          4 if first else 5)
             self.save()
 
     @staticmethod
@@ -360,7 +361,15 @@ def main():
     cfg = load_config()
     if "--test-push" in sys.argv:
         t = Tracker(cfg, ":memory:")
-        t.push("Testalarm", "NTFY funktioniert. So meldet sich der Stuhl-Tracker.", 5, ("chair",))
+        # Erfundener Wareneingang durch dieselbe Logik wie ein echter Alarm, deutlich als Test markiert
+        shop = {"kind": "store", "name": "Berlin Mitte", "address": "Rathausstraße 5, 10178 Berlin Mitte", "km": 0}
+        for qty in (0, 4):
+            t.apply("DE", {"store:test": {**shop, "qty": qty}})
+        id_, payload = t.db.execute("SELECT id,payload FROM outbox").fetchone()
+        p = json.loads(payload)
+        p["title"] = "Testbenachrichtigung: " + p["title"]
+        p["message"] = "Testbenachrichtigung, kein echter Bestand!\n\n" + p["message"]
+        t.db.execute("UPDATE outbox SET payload=? WHERE id=?", (json.dumps(p), id_))
         sys.exit(0 if t.flush() else 1)
     if "--once" in sys.argv:
         folder = sys.argv[sys.argv.index("--once") + 1]
