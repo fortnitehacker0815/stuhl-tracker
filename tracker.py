@@ -33,8 +33,12 @@ STORE_KEYS = ("state", "sources", "last_poll", "meta", "meta_at")
 def load_config():
     path = HERE / "config.json"
     cfg = {**DEFAULTS, **(json.loads(path.read_text()) if path.exists() else {})}
+    if os.environ.get("NTFY_TOPIC"):
+        cfg["ntfy_topic"] = os.environ["NTFY_TOPIC"]
     if "--once" in sys.argv:
-        cfg.update(ntfy_topic=os.environ["NTFY_TOPIC"], interval_seconds=300)
+        cfg["interval_seconds"] = 300
+        if not cfg["ntfy_topic"]:
+            sys.exit("NTFY_TOPIC fehlt")
     if not cfg["ntfy_topic"]:
         cfg["ntfy_topic"] = "stuhl-" + secrets.token_hex(8)
         path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")

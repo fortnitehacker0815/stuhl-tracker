@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "2-57/5 * * * *"
   workflow_dispatch:
+    inputs:
+      test_push:
+        description: Testalarm per NTFY senden
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -17,6 +22,10 @@ jobs:
         with:
           ref: data
           path: data
+      - if: inputs.test_push
+        run: python3 tracker.py --test-push
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - run: python3 tracker.py --once data
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
